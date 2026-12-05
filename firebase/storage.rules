@@ -1,0 +1,53 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isClassroomTeacher(classroomId) {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/classrooms/$(classroomId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/classrooms/$(classroomId)).data.teacherIds;
+    }
+
+    function isEnrolledStudent(classroomId) {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/classrooms/$(classroomId)/enrollments/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/classrooms/$(classroomId)/enrollments/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function canAccessClassroomFiles(classroomId) {
+      return isClassroomTeacher(classroomId) || isEnrolledStudent(classroomId);
+    }
+
+    function isValidUpload() {
+      return request.resource.size <= 50 * 1024 * 1024;
+    }
+
+    // User avatars
+    match /users/{userId}/avatar/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId && isValidUpload();
+    }
+
+    // Classroom stream post attachments
+    match /classrooms/{classroomId}/posts/{postId}/{fileName} {
+      allow read: if canAccessClassroomFiles(classroomId);
+      allow write: if isClassroomTeacher(classroomId) && isValidUpload();
+    }
+
+    // Instructor assignment attachments
+    match /classrooms/{classroomId}/assignments/{assignmentId}/instructor/{fileName} {
+      allow read: if canAccessClassroomFiles(classroomId);
+      allow write: if isClassroomTeacher(classroomId) && isValidUpload();
+    }
+
+    // Student submission attachments
+    match /classrooms/{classroomId}/assignments/{assignmentId}/submissions/{studentId}/{attempt}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == studentId || isClassroomTeacher(classroomId));
+      allow write: if isSignedIn() && request.auth.uid == studentId && isEnrolledStudent(classroomId) && isValidUpload();
+    }
+  }
+}

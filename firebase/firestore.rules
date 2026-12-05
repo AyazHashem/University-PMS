@@ -1,0 +1,206 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function getUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getRole() {
+      return request.auth.token.role != null
+        ? request.auth.token.role
+        : (getUserDoc().exists ? getUserDoc().data.role : null);
+    }
+
+    function isTeacher() {
+      return isSignedIn() && getRole() == 'teacher';
+    }
+
+    function isStudent() {
+      return isSignedIn() && getRole() == 'student';
+    }
+
+    function getClassroom(classroomId) {
+      return get(/databases/$(database)/documents/classrooms/$(classroomId));
+    }
+
+    function isClassroomTeacher(classroomId) {
+      let classroom = getClassroom(classroomId);
+      return isSignedIn() && classroom.exists && request.auth.uid in classroom.data.teacherIds;
+    }
+
+    function isEnrolledStudent(classroomId) {
+      let enrollment = get(/databases/$(database)/documents/classrooms/$(classroomId)/enrollments/$(request.auth.uid));
+      return isSignedIn() && enrollment.exists && enrollment.data.status == 'active';
+    }
+
+    function canViewClassroom(classroomId) {
+      return isClassroomTeacher(classroomId) || isEnrolledStudent(classroomId);
+    }
+
+    function hasActiveCourse(courseId) {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)/activeCourses/$(courseId));
+    }
+
+    function isSubmissionOpen(classroomId, assignmentId) {
+      let assignment = get(/databases/$(database)/documents/classrooms/$(classroomId)/assignments/$(assignmentId));
+      return assignment.exists
+        && assignment.data.status == 'published'
+        && (
+          assignment.data.dueDate == null
+          || request.time <= assignment.data.dueDate
+          || assignment.data.allowLateSubmission == true
+        );
+    }
+
+    // Users
+    match /users/{userId} {
+      allow read: if isSignedIn() && (isOwner(userId) || isTeacher());
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.role in ['teacher', 'student'];
+      allow update: if isSignedIn() && (
+        (isOwner(userId) && request.resource.data.role == resource.data.role)
+        || (isTeacher() && resource.data.role == 'student' && request.resource.data.role == 'student')
+      );
+      allow delete: if false;
+
+      match /enrollments/{enrollmentId} {
+        allow read: if isSignedIn() && (isOwner(userId) || isTeacher());
+        allow write: if isSignedIn() && (isOwner(userId) || isTeacher());
+      }
+
+      match /activeCourses/{courseId} {
+        allow read: if isSignedIn() && (isOwner(userId) || isTeacher());
+        allow write: if isSignedIn() && (isOwner(userId) || isTeacher());
+      }
+    }
+
+    // Join code lookup index
+    match /joinCodes/{code} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isTeacher();
+    }
+
+    // Courses
+    match /courses/{courseId} {
+      allow read: if isSignedIn();
+      allow create: if isTeacher() && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if isTeacher() && resource.data.createdBy == request.auth.uid;
+    }
+
+    // Sections
+    match /sections/{sectionId} {
+      allow read: if isSignedIn();
+      allow create: if isTeacher() && request.auth.uid in request.resource.data.teacherIds;
+      allow update, delete: if isTeacher() && request.auth.uid in resource.data.teacherIds;
+    }
+
+    // Classrooms
+    match /classrooms/{classroomId} {
+      allow read: if canViewClassroom(classroomId);
+      allow create: if isTeacher() && request.auth.uid in request.resource.data.teacherIds;
+      allow update, delete: if isClassroomTeacher(classroomId);
+
+      // Enrollments
+      match /enrollments/{enrollmentId} {
+        allow read: if canViewClassroom(classroomId);
+        allow create: if (
+          isStudent()
+          && enrollmentId == request.auth.uid
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.status == 'active'
+          && !hasActiveCourse(request.resource.data.courseId)
+        ) || isClassroomTeacher(classroomId);
+        allow update: if (
+          isStudent()
+          && isOwner(enrollmentId)
+        ) || isClassroomTeacher(classroomId);
+        allow delete: if isClassroomTeacher(classroomId);
+      }
+
+      // Stream posts
+      match /posts/{postId} {
+        allow read: if canViewClassroom(classroomId);
+        allow create: if canViewClassroom(classroomId)
+          && request.resource.data.authorId == request.auth.uid
+          && (
+            (isClassroomTeacher(classroomId) && request.resource.data.type in ['announcement', 'material'])
+            || (isEnrolledStudent(classroomId) && request.resource.data.type == 'query')
+          );
+        allow update: if resource.data.authorId == request.auth.uid || isClassroomTeacher(classroomId);
+        allow delete: if resource.data.authorId == request.auth.uid || isClassroomTeacher(classroomId);
+
+        match /comments/{commentId} {
+          allow read: if canViewClassroom(classroomId);
+          allow create: if canViewClassroom(classroomId)
+            && request.resource.data.authorId == request.auth.uid;
+          allow update, delete: if resource.data.authorId == request.auth.uid || isClassroomTeacher(classroomId);
+        }
+      }
+
+      // Assignments
+      match /assignments/{assignmentId} {
+        allow read: if isClassroomTeacher(classroomId)
+          || (isEnrolledStudent(classroomId) && resource.data.status in ['published', 'closed']);
+        allow create, update, delete: if isClassroomTeacher(classroomId);
+
+        // Submissions
+        match /submissions/{submissionId} {
+          allow read: if isClassroomTeacher(classroomId)
+            || (isOwner(submissionId) && isEnrolledStudent(classroomId));
+
+          allow create: if isStudent()
+            && isEnrolledStudent(classroomId)
+            && submissionId == request.auth.uid
+            && request.resource.data.studentId == request.auth.uid
+            && request.resource.data.isReleased == false
+            && !('grade' in request.resource.data)
+            && isSubmissionOpen(classroomId, assignmentId);
+
+          allow update: if (
+            isStudent()
+            && isOwner(submissionId)
+            && isEnrolledStudent(classroomId)
+            && request.resource.data.studentId == request.auth.uid
+            && request.resource.data.isReleased == false
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['grade', 'gradedBy', 'gradedAt', 'gradeHistory', 'questionGrades', 'feedback'])
+            && isSubmissionOpen(classroomId, assignmentId)
+          ) || isClassroomTeacher(classroomId);
+
+          allow delete: if false;
+
+          // Attempt archive
+          match /attempts/{attemptId} {
+            allow read: if isOwner(submissionId) || isClassroomTeacher(classroomId);
+            allow create: if isStudent() && isOwner(submissionId) && isEnrolledStudent(classroomId);
+            allow update, delete: if false;
+          }
+
+          // Private comments (Student + Instructor only)
+          match /comments/{commentId} {
+            allow read: if isOwner(submissionId) || isClassroomTeacher(classroomId);
+            allow create: if (isOwner(submissionId) || isClassroomTeacher(classroomId))
+              && request.resource.data.authorId == request.auth.uid;
+            allow update, delete: if false;
+          }
+
+          // Grade history audit trail (Append-only)
+          match /gradeHistory/{historyId} {
+            allow read: if isOwner(submissionId) || isClassroomTeacher(classroomId);
+            allow create: if isClassroomTeacher(classroomId);
+            allow update, delete: if false;
+          }
+        }
+      }
+    }
+  }
+}
