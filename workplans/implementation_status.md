@@ -25,6 +25,7 @@ Shared progress tracking document for Architect, Developer, and Tester. Updated 
 | 8 | Dashboards & Polish | ✅ Complete | 2026-12-05 | 2026-12-06 | — | — | ⬜ |
 | 9 | Testing Prep & Bug Fixes | 🟡 In Progress | 2026-12-06 | — | — | — | ⬜ |
 | 10 | Security Audit & Deploy | 🟡 In Progress | 2026-12-06 | — | — | — | ⬜ |
+| 11 | AI Features (Analytics & Reminders) | ✅ Complete | 2026-12-06 | 2026-12-06 | — | — | ⬜ |
 
 **Legend:** 🟡 In Progress | ✅ Complete | ⬜ Not Started | 🔴 Blocked
 
@@ -164,6 +165,21 @@ Shared progress tracking document for Architect, Developer, and Tester. Updated 
 | 10.2 Production Build & Deploy | ⬜ | — | firebase deploy, custom domain, App Check |
 
 **Dependencies:** Phase 9 complete  
+**Blockers:** None
+
+### Phase 11: AI Features (Analytics & Reminders)
+
+| Module | Status | Files | Notes |
+|--------|--------|-------|-------|
+| 11.1 Analytics Engine | ✅ | src/features/analytics/analyticsService.ts, src/features/analytics/types.ts, src/features/analytics/hooks/ | Rule-based student risk detection, teacher score distribution, student performance trends |
+| 11.2 Deadline Reminders | ✅ | src/features/analytics/hooks/useDeadlineReminders.ts, src/features/analytics/components/DeadlineCountdown.tsx | 1 week, 24h, 1h, 30m, 10m before deadline reminders |
+| 11.3 OpenRouter AI Integration | ✅ | src/features/ai/openRouterService.ts, src/features/ai/types.ts, src/features/ai/hooks/useAiInsights.ts | OpenRouter API client for free AI models (user provides API key) |
+| 11.4 Student AI Insights | ✅ | src/features/ai/studentAiService.ts, src/features/analytics/components/StudentAnalyticsPage.tsx | Falling-behind detection, catch-up plans, AI-powered insights |
+| 11.5 Teacher AI Insights | ✅ | src/features/ai/teacherAiService.ts, src/features/analytics/components/TeacherAnalyticsPage.tsx | Score distribution interpretation, student performance analysis, classroom summary |
+| 11.6 AI UI Components | ✅ | src/features/ai/components/AiInsightCard.tsx, src/features/analytics/components/ScoreDistributionChart.tsx, src/features/analytics/components/StudentPerformanceTrend.tsx | Reusable AI insight cards, score distribution charts, performance trends |
+| 11.7 Routes & Navigation | ✅ | src/app/routes/studentRoutes.tsx, src/app/routes/teacherRoutes.tsx, src/features/classroom/ClassroomDetailPage.tsx | /student/classroom/:id/analytics, /teacher/classroom/:id/analytics, Analytics tab |
+
+**Dependencies:** Phase 8 complete  
 **Blockers:** None
 
 ---

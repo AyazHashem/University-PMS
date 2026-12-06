@@ -24,9 +24,11 @@ import { StreamPage } from '../stream/StreamPage';
 import { AssignmentManagementPage } from '../assignment/AssignmentManagementPage';
 import { EnrollmentManagementPage } from '../enrollment/EnrollmentManagementPage';
 import { StudentGradesPage } from '../grading/StudentGradesPage';
+import { TeacherAnalyticsPage } from '../analytics/components/TeacherAnalyticsPage';
+import { StudentAnalyticsPage } from '../analytics/components/StudentAnalyticsPage';
 import { Button, Skeleton } from '../../shared/components/ui';
 
-type ClassroomTabKey = 'stream' | 'classwork' | 'people' | 'grades';
+type ClassroomTabKey = 'stream' | 'classwork' | 'people' | 'grades' | 'analytics';
 
 export const ClassroomDetailPage: React.FC = () => {
   const { classroomId, id } = useParams<{ classroomId?: string; id?: string }>();
@@ -40,8 +42,7 @@ export const ClassroomDetailPage: React.FC = () => {
   const [classroom, setClassroom] = useState<Classroom | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const initialTab = (searchParams.get('tab') as ClassroomTabKey) || 'stream';
-  const [activeTab, setActiveTab] = useState<ClassroomTabKey>(initialTab);
+  const activeTab = (searchParams.get('tab') as ClassroomTabKey) || 'stream';
 
   useEffect(() => {
     if (!resolvedId) return;
@@ -54,7 +55,6 @@ export const ClassroomDetailPage: React.FC = () => {
   }, [resolvedId, toast]);
 
   const handleTabChange = (_: React.SyntheticEvent, next: ClassroomTabKey) => {
-    setActiveTab(next);
     setSearchParams({ tab: next });
   };
 
@@ -174,6 +174,8 @@ export const ClassroomDetailPage: React.FC = () => {
           <Tab label="Classwork" value="classwork" />
           {isTeacher && <Tab label="People" value="people" />}
           {!isTeacher && <Tab label="My Grades" value="grades" />}
+          {!isTeacher && <Tab label="Analytics" value="analytics" />}
+          {isTeacher && <Tab label="Analytics" value="analytics" />}
         </Tabs>
       </Box>
 
@@ -181,6 +183,8 @@ export const ClassroomDetailPage: React.FC = () => {
       {activeTab === 'classwork' && <AssignmentManagementPage classroomId={resolvedId} />}
       {activeTab === 'people' && isTeacher && <EnrollmentManagementPage classroomId={resolvedId} />}
       {activeTab === 'grades' && !isTeacher && <StudentGradesPage classroomId={resolvedId} />}
+      {activeTab === 'analytics' && isTeacher && <TeacherAnalyticsPage classroomId={resolvedId} />}
+      {activeTab === 'analytics' && !isTeacher && <StudentAnalyticsPage classroomId={resolvedId} />}
     </Box>
   );
 };

@@ -5,6 +5,7 @@ import { StudentAssignmentPage } from '../../features/submission/StudentAssignme
 import { StudentGradesPage } from '../../features/grading/StudentGradesPage';
 import { JoinClassroomPage } from '../../features/enrollment/JoinClassroomPage';
 import { ProfilePage } from '../../features/profile/ProfilePage';
+import { StudentAnalyticsPage } from '../../features/analytics/components/StudentAnalyticsPage';
 
 export const studentRoutes: RouteObject[] = [
   {
@@ -18,6 +19,10 @@ export const studentRoutes: RouteObject[] = [
   {
     path: '/student/classroom/:classroomId',
     element: <ClassroomDetailPage />,
+  },
+  {
+    path: '/student/classroom/:classroomId/analytics',
+    element: <StudentAnalyticsPage />,
   },
   {
     path: '/student/classroom/:classroomId/assignments/:assignmentId',

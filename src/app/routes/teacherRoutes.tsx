@@ -9,6 +9,7 @@ import { TeacherSubmissionsPage } from '../../features/submission/TeacherSubmiss
 import { GradingPanel } from '../../features/grading/GradingPanel';
 import { EnrollmentManagementPage } from '../../features/enrollment/EnrollmentManagementPage';
 import { ProfilePage } from '../../features/profile/ProfilePage';
+import { TeacherAnalyticsPage } from '../../features/analytics/components/TeacherAnalyticsPage';
 
 export const teacherRoutes: RouteObject[] = [
   {
@@ -46,6 +47,10 @@ export const teacherRoutes: RouteObject[] = [
   {
     path: '/teacher/classroom/:classroomId/people',
     element: <EnrollmentManagementPage />,
+  },
+  {
+    path: '/teacher/classroom/:classroomId/analytics',
+    element: <TeacherAnalyticsPage />,
   },
   {
     path: '/teacher/profile',
