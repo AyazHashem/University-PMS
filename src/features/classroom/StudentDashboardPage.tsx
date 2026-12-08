@@ -19,6 +19,7 @@ import { useAuth } from '../../shared/hooks/useAuth';
 import { useToast } from '../../shared/hooks/useToast';
 import type { UserEnrollment } from '../../shared/types';
 import { enrollmentService } from '../enrollment/enrollmentService';
+import { WeeklyStudyPlannerCard } from '../ai/components/WeeklyStudyPlannerCard';
 import { Button, Dialog, EmptyState, LoadingButton, Skeleton } from '../../shared/components/ui';
 
 export const StudentDashboardPage: React.FC = () => {
@@ -91,6 +92,10 @@ export const StudentDashboardPage: React.FC = () => {
           Join Classroom
         </Button>
       </Stack>
+
+      {!loading && user?.uid && enrollments.length > 0 && (
+        <WeeklyStudyPlannerCard uid={user.uid} enrollments={enrollments} />
+      )}
 
       {loading ? (
         <Grid container spacing={2}>

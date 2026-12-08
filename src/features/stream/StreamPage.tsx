@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
+  Alert,
   Avatar,
   Box,
   Card,
@@ -23,10 +24,15 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import CommentIcon from '@mui/icons-material/Comment';
 import SendIcon from '@mui/icons-material/Send';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { useAuth } from '../../shared/hooks/useAuth';
 import { useToast } from '../../shared/hooks/useToast';
 import type { ClassroomPost, Comment, PostTypeValue } from '../../shared/types';
 import { streamService } from './streamService';
+import { openRouter } from '../ai/openRouterService';
+import { checkExistingAnswersForQuery } from '../ai/studentAiService';
+import type { SmartQueryCheckResult } from '../ai/types';
+import { PostQuestionClustersPanel } from '../ai/components/PostQuestionClustersPanel';
 import { formatRelative } from '../../shared/utils/date';
 import { formatFileSize, getInitials } from '../../shared/utils/formatting';
 import { Button, EmptyState, LoadingButton, Select, Skeleton } from '../../shared/components/ui';
@@ -153,6 +159,10 @@ export const StreamPage: React.FC<{ classroomId?: string }> = ({
   const [files, setFiles] = useState<File[]>([]);
   const [creating, setCreating] = useState(false);
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
+  const [checkingQuery, setCheckingQuery] = useState(false);
+  const [smartQueryResult, setSmartQueryResult] = useState<SmartQueryCheckResult | null>(null);
+  const [smartQueryError, setSmartQueryError] = useState<string | null>(null);
+  const aiConfigured = openRouter.isConfigured();
 
   useEffect(() => {
     setPostType(isTeacher ? 'announcement' : 'query');
@@ -201,11 +211,57 @@ export const StreamPage: React.FC<{ classroomId?: string }> = ({
       setTitle('');
       setDescription('');
       setFiles([]);
+      setSmartQueryResult(null);
+      setSmartQueryError(null);
       toast.success('Post published to stream');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to publish post');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleCheckExistingAnswers = async () => {
+    if (!classroomId) return;
+    if (!title.trim() && !description.trim()) {
+      toast.error('Enter your question title or details first');
+      return;
+    }
+
+    setCheckingQuery(true);
+    setSmartQueryError(null);
+    setSmartQueryResult(null);
+    try {
+      const relevantPosts = posts.slice(0, 15);
+      const streamContext = await Promise.all(
+        relevantPosts.map(async (p) => {
+          const postComments = await streamService.getComments(classroomId, p.id).catch(() => []);
+          const teacherReplies = postComments
+            .filter((c) => c.authorRole === 'teacher')
+            .map((c) => c.content);
+          return {
+            postId: p.id,
+            postTitle: p.title,
+            postType: p.type,
+            description: p.description,
+            isResolved: p.isResolved,
+            teacherReplies,
+          };
+        })
+      );
+
+      const result = await checkExistingAnswersForQuery(
+        title.trim() || 'Student Question',
+        description.trim() || title.trim(),
+        streamContext
+      );
+      setSmartQueryResult(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to check existing answers';
+      setSmartQueryError(msg);
+      toast.error(msg);
+    } finally {
+      setCheckingQuery(false);
     }
   };
 
@@ -283,11 +339,71 @@ export const StreamPage: React.FC<{ classroomId?: string }> = ({
                   label="Attach Slides / PDF / Documents"
                 />
               )}
-              <Box display="flex" justifyContent="flex-end">
+              {!isTeacher && smartQueryError && (
+                <Alert severity="error">{smartQueryError}</Alert>
+              )}
+
+              {!isTeacher && smartQueryResult && (
+                <Alert
+                  severity={smartQueryResult.alreadyAnswered ? 'info' : 'success'}
+                  onClose={() => setSmartQueryResult(null)}
+                >
+                  <Typography variant="subtitle2" fontWeight={700} gutterBottom>
+                    {smartQueryResult.alreadyAnswered
+                      ? 'This may already be answered in the classroom stream'
+                      : 'No duplicate found — looks like a new question!'}
+                  </Typography>
+                  <Typography variant="body2" sx={{ mb: smartQueryResult.matches.length > 0 ? 1 : 0 }}>
+                    {smartQueryResult.summaryAnswer}
+                  </Typography>
+                  {smartQueryResult.matches.length > 0 && (
+                    <Stack spacing={0.75} sx={{ mt: 1 }}>
+                      {smartQueryResult.matches.map((m) => (
+                        <Box
+                          key={m.postId}
+                          sx={{
+                            p: 1,
+                            borderRadius: 1,
+                            bgcolor: 'background.paper',
+                            border: '1px solid',
+                            borderColor: 'divider',
+                          }}
+                        >
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <Chip label={m.postType} size="small" variant="outlined" />
+                            <Typography variant="caption" fontWeight={700}>
+                              {m.postTitle}
+                            </Typography>
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
+                            {m.excerpt}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Stack>
+                  )}
+                </Alert>
+              )}
+
+              <Stack direction="row" spacing={1.5} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
+                {!isTeacher && aiConfigured && (
+                  <LoadingButton
+                    type="button"
+                    variant="outlined"
+                    startIcon={<AutoAwesomeIcon />}
+                    loading={checkingQuery}
+                    disabled={!title.trim() && !description.trim()}
+                    onClick={() => {
+                      void handleCheckExistingAnswers();
+                    }}
+                  >
+                    Check Existing Answers
+                  </LoadingButton>
+                )}
                 <LoadingButton type="submit" variant="contained" loading={creating}>
                   {postType === 'query' ? 'Post Query' : 'Publish'}
                 </LoadingButton>
-              </Box>
+              </Stack>
             </Stack>
           </Box>
         </CardContent>
@@ -395,6 +511,10 @@ export const StreamPage: React.FC<{ classroomId?: string }> = ({
                       />
                     ))}
                   </Stack>
+                )}
+
+                {isTeacher && (post.type === 'announcement' || post.type === 'material') && (
+                  <PostQuestionClustersPanel classroomId={classroomId} post={post} />
                 )}
 
                 <Divider sx={{ mt: 2 }} />

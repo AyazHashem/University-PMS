@@ -13,7 +13,11 @@ import {
 } from '@mui/material';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import InsightsIcon from '@mui/icons-material/Insights';
+import MailOutlineIcon from '@mui/icons-material/MailOutline';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import { useAuth } from '../../../shared/hooks/useAuth';
 import { useToast } from '../../../shared/hooks/useToast';
+import { Dialog } from '../../../shared/components/ui';
 import { toJsDate } from '../../../shared/utils/date';
 import { courseService } from '../../course/services/courseService';
 import { enrollmentService } from '../../enrollment/enrollmentService';
@@ -26,6 +30,7 @@ import {
   generateScoreDistributionInsight,
   generateStudentPerformanceInsight,
   generateClassroomSummaryInsight,
+  generateAtRiskOutreachMessage,
 } from '../../ai/teacherAiService';
 import { ScoreDistributionChart } from './ScoreDistributionChart';
 import { StudentPerformanceTrend } from './StudentPerformanceTrend';
@@ -34,7 +39,10 @@ import type {
   TeacherStudentPerformance,
   TeacherClassroomSummary,
 } from '../types';
-import type { AiInsightResponse as AiInsightResponseType } from '../../ai/types';
+import type {
+  AiInsightResponse as AiInsightResponseType,
+  OutreachDraftResponse,
+} from '../../ai/types';
 
 interface TeacherAnalyticsPageProps {
   classroomId?: string;
@@ -43,6 +51,7 @@ interface TeacherAnalyticsPageProps {
 export const TeacherAnalyticsPage: React.FC<TeacherAnalyticsPageProps> = ({
   classroomId: classroomIdProp,
 }) => {
+  const { user } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { classroomId: classroomIdFromParams } = useParams<{ classroomId: string }>();
@@ -95,6 +104,10 @@ export const TeacherAnalyticsPage: React.FC<TeacherAnalyticsPageProps> = ({
     useState<AiInsightResponseType | null>(null);
   const [aiLoadingMap, setAiLoadingMap] = useState<Record<string, boolean>>({});
   const [aiErrorMap, setAiErrorMap] = useState<Record<string, string | null>>({});
+  const [outreachStudent, setOutreachStudent] = useState<TeacherStudentPerformance | null>(null);
+  const [outreachDraft, setOutreachDraft] = useState<OutreachDraftResponse | null>(null);
+  const [outreachLoading, setOutreachLoading] = useState(false);
+  const [outreachError, setOutreachError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!classroomId) {
@@ -341,6 +354,39 @@ export const TeacherAnalyticsPage: React.FC<TeacherAnalyticsPageProps> = ({
     }
   }, [classroomSummary]);
 
+  const handleDraftOutreach = useCallback(
+    async (perf: TeacherStudentPerformance) => {
+      setOutreachStudent(perf);
+      setOutreachDraft(null);
+      setOutreachError(null);
+      setOutreachLoading(true);
+      try {
+        const draft = await generateAtRiskOutreachMessage(
+          perf,
+          user?.displayName || 'Instructor'
+        );
+        setOutreachDraft(draft);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to draft outreach message';
+        setOutreachError(msg);
+      } finally {
+        setOutreachLoading(false);
+      }
+    },
+    [user?.displayName]
+  );
+
+  const handleCopyOutreach = useCallback(async () => {
+    if (!outreachDraft) return;
+    const text = `Subject: ${outreachDraft.subject}\n\n${outreachDraft.message}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Outreach message copied to clipboard');
+    } catch {
+      toast.error('Unable to copy to clipboard');
+    }
+  }, [outreachDraft, toast]);
+
   if (!classroomId) {
     return (
       <Alert severity="error" sx={{ mx: 2, my: 4 }}>
@@ -555,20 +601,37 @@ export const TeacherAnalyticsPage: React.FC<TeacherAnalyticsPageProps> = ({
                             void generateStudentPerfInsight(perf);
                           }}
                         />
-                        {!studentPerfResponses.has(perf.studentId) &&
-                          !aiLoadingMap[perf.studentId] && (
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              startIcon={<InsightsIcon />}
-                              onClick={() => {
-                                void generateStudentPerfInsight(perf);
-                              }}
-                              sx={{ mt: 1, alignSelf: 'flex-start' }}
-                            >
-                              AI Analyze
-                            </Button>
-                          )}
+                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+                          {!studentPerfResponses.has(perf.studentId) &&
+                            !aiLoadingMap[perf.studentId] && (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<InsightsIcon />}
+                                onClick={() => {
+                                  void generateStudentPerfInsight(perf);
+                                }}
+                              >
+                                AI Analyze
+                              </Button>
+                            )}
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color={
+                              (perf.averagePercentage !== null && perf.averagePercentage < 60) ||
+                              perf.trend === 'declining'
+                                ? 'warning'
+                                : 'primary'
+                            }
+                            startIcon={<MailOutlineIcon />}
+                            onClick={() => {
+                              void handleDraftOutreach(perf);
+                            }}
+                          >
+                            Draft Outreach
+                          </Button>
+                        </Stack>
                       </>
                     )}
                   </Stack>
@@ -578,6 +641,73 @@ export const TeacherAnalyticsPage: React.FC<TeacherAnalyticsPageProps> = ({
           ))}
         </Grid>
       )}
+
+      <Dialog
+        open={Boolean(outreachStudent)}
+        onClose={() => setOutreachStudent(null)}
+        title={`Check-In Message — ${outreachStudent?.studentName ?? ''}`}
+        actions={
+          <>
+            <Button variant="text" onClick={() => setOutreachStudent(null)}>
+              Close
+            </Button>
+            {outreachStudent && (
+              <Button
+                variant="outlined"
+                disabled={outreachLoading}
+                onClick={() => {
+                  void handleDraftOutreach(outreachStudent);
+                }}
+              >
+                Regenerate
+              </Button>
+            )}
+            <Button
+              variant="contained"
+              startIcon={<ContentCopyIcon />}
+              disabled={!outreachDraft || outreachLoading}
+              onClick={() => {
+                void handleCopyOutreach();
+              }}
+            >
+              Copy Message
+            </Button>
+          </>
+        }
+      >
+        {outreachLoading ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 3 }}>
+            <CircularProgress size={22} />
+            <Typography variant="body2">Drafting personalized check-in message...</Typography>
+          </Box>
+        ) : outreachError ? (
+          <Alert severity="error">{outreachError}</Alert>
+        ) : outreachDraft ? (
+          <Stack spacing={2}>
+            <Box>
+              <Typography variant="caption" color="text.secondary">
+                Subject
+              </Typography>
+              <Typography variant="subtitle2" fontWeight={700}>
+                {outreachDraft.subject}
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                p: 2,
+                borderRadius: 1.5,
+                bgcolor: 'action.hover',
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              <Typography variant="body2">{outreachDraft.message}</Typography>
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              Drafted by {outreachDraft.model} • Copy and paste into email or private comments.
+            </Typography>
+          </Stack>
+        ) : null}
+      </Dialog>
     </Box>
   );
 };

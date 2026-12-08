@@ -123,6 +123,23 @@ export interface ClassroomPost {
   createdAt: Timestamp | Date;
   updatedAt: Timestamp | Date;
   isResolved?: boolean;
+  aiQuestionClusters?: {
+    clusters: Array<{
+      id: string;
+      title: string;
+      tag: string;
+      count: number;
+      comments: Array<{
+        commentId: string;
+        authorName: string;
+        content: string;
+        extraContext?: string;
+      }>;
+    }>;
+    analyzedCommentCount: number;
+    analyzedAt: string;
+    model: string;
+  };
 }
 
 export interface Comment {

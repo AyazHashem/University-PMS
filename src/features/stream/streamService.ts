@@ -105,6 +105,13 @@ export const streamService = {
     return deleteDoc(ref);
   },
 
+  async getComments(classroomId: string, postId: string): Promise<Comment[]> {
+    const col = collection(db, 'classrooms', classroomId, 'posts', postId, 'comments');
+    const q = query(col, orderBy('createdAt', 'asc'));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Comment, 'id'>) }));
+  },
+
   subscribeComments(classroomId: string, postId: string, callback: (comments: Comment[]) => void) {
     const col = collection(db, 'classrooms', classroomId, 'posts', postId, 'comments');
     const q = query(col, orderBy('createdAt', 'asc'));
